@@ -22,7 +22,7 @@ Live fantasy football draft assistant for Jason's redraft league. Polls the Slee
 | --------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Frontend        | Vite + vanilla JS (or lightweight framework — TBD when we start coding) | Mobile-first; must work in iPad Safari.                                |
 | Backend         | None (for draft data)                                                   | Static site. Browser calls Sleeper API directly.                       |
-| Feedback Lambda | AWS Lambda (Node.js 22.x) + API Gateway HTTP                            | `POST /feedback` → files a GitHub Issue. Source: `lambda/feedback.js`. |
+| Feedback Lambda | AWS Lambda (Node.js 24.x) + API Gateway HTTP                            | `POST /feedback` → files a GitHub Issue. Source: `lambda/feedback.js`. |
 | Auth            | None                                                                    | Sleeper read API is public; draft IDs are not sensitive.               |
 | Storage         | S3 (static assets only)                                                 | No user data persisted. Draft state is ephemeral, comes from Sleeper.  |
 | Hosting         | S3 + CloudFront                                                         | At `draft.jaetill.com`.                                                |
@@ -37,7 +37,7 @@ Live fantasy football draft assistant for Jason's redraft league. Polls the Slee
 | ACM Certificate         | `arn:aws:acm:us-east-1:214599503944:certificate/ac71c7d9-5a8a-4597-a08c-f1b6bf7d58eb` | us-east-1 | For draft.jaetill.com. DNS-validated.                                                                             |
 | OIDC Deploy Role        | `arn:aws:iam::214599503944:role/draft-github-deploy`                                  | global    | Trust scoped to `repo:jaetill/draft:ref:refs/heads/master`.                                                       |
 | Route 53 Records        | A + AAAA alias `draft.jaetill.com` → CloudFront                                       | global    | Hosted zone `Z0736006XR97Z1TWPWN7` (jaetill.com). CloudFront alias zone Z2FDTNDATAQYW2.                           |
-| Lambda Function         | `arn:aws:lambda:us-east-2:214599503944:function:draft-feedback` (alias: `production`) | us-east-2 | Node.js 22.x. `POST /feedback` — files GitHub Issues via Secrets Manager token. Exec role: `draft-feedback-role`. |
+| Lambda Function         | `arn:aws:lambda:us-east-2:214599503944:function:draft-feedback` (alias: `production`) | us-east-2 | Node.js 24.x. `POST /feedback` — files GitHub Issues via Secrets Manager token. Exec role: `draft-feedback-role`. |
 | API Gateway (HTTP)      | `draft-feedback-api` (endpoint: Terraform output `feedback_api_url`)                  | us-east-2 | HTTP API v2. Route: `POST /feedback`. CORS: `draft.jaetill.com` + `localhost:5173`.                               |
 
 No Cognito. Sleeper draft data is read directly from the browser; Lambda handles only the feedback endpoint.
