@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       # `npm audit --omit=dev` so we only fail on production-runtime vulnerabilities;
       # dev-only deps (vitest, eslint, etc.) won't gate releases.
       # `--audit-level=high` keeps the bar at "high" or "critical" — moderate

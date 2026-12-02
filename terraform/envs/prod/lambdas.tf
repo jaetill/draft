@@ -2,7 +2,7 @@ resource "aws_lambda_function" "feedback" {
   function_name = "draft-feedback"
   role          = aws_iam_role.feedback.arn
   handler       = "feedback.handler"
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs24.x"
   architectures = ["x86_64"]
   memory_size   = 256
   timeout       = 10
