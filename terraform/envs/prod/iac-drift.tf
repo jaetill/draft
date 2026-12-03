@@ -59,10 +59,22 @@ data "aws_iam_policy_document" "iac_drift_plan" {
       "s3:GetBucketTagging",
       "s3:GetBucketVersioning",
       "s3:GetBucketWebsite",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetEncryptionConfiguration",
+      "s3:GetLifecycleConfiguration",
+      "s3:GetReplicationConfiguration",
       "s3:ListAllMyBuckets",
-      "s3:ListBucket",
     ]
     resources = ["*"]
+  }
+
+  # HeadBucket (the provider's existence check on aws_s3_bucket) needs
+  # s3:ListBucket. Scoped to the app bucket: lists key names, never content.
+  statement {
+    sid       = "S3HeadAppBucket"
+    effect    = "Allow"
+    actions   = ["s3:ListBucket"]
+    resources = ["arn:aws:s3:::jaetill-draft"]
   }
 
   statement {
@@ -102,21 +114,16 @@ data "aws_iam_policy_document" "iac_drift_plan" {
   statement {
     sid    = "LambdaDescribe"
     effect = "Allow"
-    actions = [
-      "lambda:GetAlias",
-      "lambda:GetFunction",
-      "lambda:GetFunctionCodeSigningConfig",
-      "lambda:GetFunctionConfiguration",
-      "lambda:GetPolicy",
-      "lambda:ListAliases",
-      "lambda:ListVersionsByFunction",
-    ]
+    # Control-plane reads only, scoped to this app's functions. Wildcards so a
+    # provider upgrade that reads one more Get* (as v6 did with code signing)
+    # doesn't break the plan.
+    actions   = ["lambda:Get*", "lambda:List*"]
     resources = ["arn:aws:lambda:${var.aws_region}:${var.aws_account_id}:function:draft-*"]
   }
 
   statement {
-    sid    = "APIGatewayDescribe"
-    effect = "Allow"
+    sid     = "APIGatewayDescribe"
+    effect  = "Allow"
     actions = ["apigateway:GET"]
     resources = [
       "arn:aws:apigateway:${var.aws_region}::/apis",
