@@ -617,6 +617,6 @@ This project adopts the [Agentic Dev Environment](https://github.com/jaetill/age
 
 The platform's subagents, slash commands, and hooks are delivered via the `ai-team` plugin subscription (per workspace ADR-0015). `.claude/settings.json` retains only the plugin subscription, the permissions block, and the marketplace pointer.
 
-### Finding lifecycle (per workspace ADR-0016)
+### Reviews (per workspace ADR-0055)
 
-Reviewer agents calibrate severity, low/nit findings get `deferred-until-adjacent`, Sentry/critical issues auto-trigger the implementer.
+One reviewer comments on each PR and must show proof for every finding. Scripts decide whether tests pass. Findings stay on the PR; agents never file issues.
