@@ -505,7 +505,7 @@ Live-mode specifics, all in service of draft day on an iPad:
 - Pre-draft: run `npm run refresh-data` and commit the regenerated `data/` files before the deploy. Stale rankings on draft day = bad day.
 - CloudFront invalidation must include `/data/*` so updated data isn't served from cache.
 - `index.html` should have short cache headers; bundled assets are fingerprinted and can cache aggressively.
-- The `production` GitHub environment **must** have a required reviewer set in Settings → Environments → production. Without it, `environment: production` in the workflow is a no-op and every push auto-deploys. Run `.aws/apply-env-required-reviewer.sh` to configure (see `docs/runbooks/deploy.md`).
+- The `production` GitHub environment **must** accept only `master` (Settings → Environments → production), because the AWS deploy role trusts any run in it. Deploys need no approval: `ship.yml` checks the live site and `deploy.yml` goes back if it is broken (workspace ADR-0056, `docs/runbooks/deploy.md`).
 
 ## Recommendation engine — strategy ladder
 

@@ -1,0 +1,191 @@
+name: ship
+# Builds and publishes one commit, then checks the live site. Called by deploy.yml,
+# once for the new commit and again for the last good one if that fails.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to publish
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: us-east-2
+      S3_BUCKET: jaetill-draft
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+      SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+      SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - run: npm ci
+
+      - run: npm run build
+        env:
+          VITE_SLEEPER_LEAGUE_ID: ${{ secrets.VITE_SLEEPER_LEAGUE_ID }}
+          VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
+          VITE_DEPLOY_ENV: production
+          VITE_RELEASE_VERSION: ${{ inputs.ref }}
+
+      - name: Upload source maps to Sentry
+        if: env.SENTRY_AUTH_TOKEN != ''
+        continue-on-error: true # a Sentry outage is no reason to roll back
+        uses: getsentry/action-release@v1
+        with:
+          version: ${{ inputs.ref }}
+          environment: production
+          sourcemaps: ./dist
+          set_commits: auto
+          finalize: true
+
+      - name: Strip source maps from dist/ before publish
+        if: always()
+        run: |
+          find dist -name '*.map' -type f -delete
+          find dist -name '*.js' -type f -exec sed -i '/\/\/# sourceMappingURL=/d' {} +
+          find dist -name '*.css' -type f -exec sed -i '/\/\*# sourceMappingURL=/d' {} +
+
+      - name: Install Lambda dependencies
+        run: npm ci --legacy-peer-deps --prefix lambda
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sync preview to S3
+        # preview/ is served publicly at draft.jaetill.com/preview/ as soon as
+        # this step completes, before the version is published. Intentional for this personal app (no sensitive user data;
+        # VITE_SLEEPER_LEAGUE_ID and Sentry DSN are non-secret). If that changes,
+        # add a CloudFront behaviour for /preview/* with signed cookies or an IP
+        # allowlist to enforce the gate.
+        run: |
+          aws s3 sync dist/ s3://$S3_BUCKET/preview/ --delete \
+            --cache-control "public, max-age=31536000, immutable" \
+            --exclude "index.html" --exclude "data/*"
+          aws s3 sync dist/ s3://$S3_BUCKET/preview/ \
+            --cache-control "public, max-age=60" \
+            --exclude "*" --include "index.html" --include "data/*"
+
+      - name: Check that the Lambda starts
+        uses: jaetill/agentic-dev-environment/actions/check-lambdas@main
+        with:
+          files: lambda/feedback.js
+
+      - name: Package feedback Lambda
+        run: |
+          pushd lambda
+          zip -r ../feedback.zip feedback.js lib node_modules package.json
+          popd
+
+      - name: Upload dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ inputs.ref }}
+          path: dist/
+          retention-days: 1
+
+      - name: Upload feedback artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: feedback-${{ inputs.ref }}
+          path: feedback.zip
+          retention-days: 1
+
+  publish:
+    needs: build
+    environment: production # only the default branch may use it (ADR-0056)
+    runs-on: ubuntu-latest
+    env:
+      AWS_REGION: us-east-2
+      S3_BUCKET: jaetill-draft
+      CLOUDFRONT_DISTRIBUTION_ID: E29VATR5EV095C
+
+    steps:
+      - name: Download dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ inputs.ref }}
+          path: dist/
+
+      - name: Download feedback artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: feedback-${{ inputs.ref }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sync to S3
+        run: |
+          aws s3 sync dist/ s3://$S3_BUCKET/ --delete \
+            --cache-control "public, max-age=31536000, immutable" \
+            --exclude "index.html" --exclude "data/*"
+          aws s3 sync dist/ s3://$S3_BUCKET/ \
+            --cache-control "public, max-age=60" \
+            --exclude "*" --include "index.html" --include "data/*"
+
+      - name: Invalidate CloudFront
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id $CLOUDFRONT_DISTRIBUTION_ID \
+            --paths "/index.html" "/data/*"
+
+      - name: Deploy feedback Lambda to $LATEST
+        run: |
+          aws lambda update-function-code \
+            --function-name draft-feedback \
+            --zip-file fileb://feedback.zip \
+            --region $AWS_REGION
+
+      - name: Publish Lambda version and update production alias
+        run: |
+          aws lambda wait function-updated \
+            --function-name draft-feedback \
+            --region $AWS_REGION
+          VER=$(aws lambda publish-version \
+            --function-name draft-feedback \
+            --region $AWS_REGION \
+            --query Version --output text)
+          # First deploy bootstraps the alias; every later one updates it.
+          # update-alias on a missing alias is ResourceNotFound, not upsert.
+          if aws lambda get-alias \
+            --function-name draft-feedback \
+            --name production \
+            --region $AWS_REGION >/dev/null 2>&1; then
+            aws lambda update-alias \
+              --function-name draft-feedback \
+              --name production \
+              --function-version "$VER" \
+              --region $AWS_REGION
+          else
+            aws lambda create-alias \
+              --function-name draft-feedback \
+              --name production \
+              --function-version "$VER" \
+              --region $AWS_REGION
+          fi
+
+      - name: Check the live site
+        uses: jaetill/agentic-dev-environment/actions/verify-site@main
+        with:
+          url: https://draft.jaetill.com/
+          expect-text: go live
