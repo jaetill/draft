@@ -82,11 +82,6 @@ function validate(input) {
   if (input.description.length < 10 || input.description.length > 2000) {
     return 'description must be 10-2000 characters';
   }
-  if (input.email !== undefined) {
-    if (typeof input.email !== 'string' || !input.email.includes('@') || input.email.length > 254) {
-      return 'email must be a valid email address';
-    }
-  }
   if (
     input.page_url !== undefined &&
     (typeof input.page_url !== 'string' || input.page_url.length > 2048)
@@ -190,6 +185,7 @@ function createHandler(deps = {}) {
         ? body.description.slice(0, 60).trim() + '...'
         : body.description;
     const issueTitle = `[${body.type}] ${escapeMarkdown(titleBody)}`;
+    // The repo is public: never write the submitter's email or IP here.
     const issueBody = [
       '## Description',
       escapeMarkdown(body.description),
@@ -199,8 +195,6 @@ function createHandler(deps = {}) {
         ? `- Page: ${escapeMarkdown(body.page_url)}`
         : null,
       body.user_agent ? `- UA: ${escapeMarkdown(body.user_agent)}` : null,
-      body.email ? `- Email: ${escapeMarkdown(body.email)}` : null,
-      `- Source IP: ${ip}`,
       `- Lambda request: ${context?.awsRequestId || 'unknown'}`,
       '',
       '## Triage',
